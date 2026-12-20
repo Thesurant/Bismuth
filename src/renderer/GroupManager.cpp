@@ -1,4 +1,7 @@
 #include "GroupManager.hpp"
+#include <set>
+#include <cstring>
+#include <cstdint>
 #include "Renderer.hpp"
 #include "glm/ext/matrix_transform.hpp"
 #include <Geode/binding/EffectGameObject.hpp>
@@ -152,6 +155,19 @@ void GroupManager::initWithObjects(cocos2d::CCArray* objects) {
 
     isGroupToggledOn.resize(maxGroupId + 1, true);
 
+    // Collect the group ids the alpha structure actually reads.
+    {
+        std::set<GroupID> ids;
+        for (usize i = 0; i < alphaIndexGroupIdFastStructure.size();) {
+            u32 count = alphaIndexGroupIdFastStructure[i++];
+            for (u32 k = 0; k < count; k++)
+                ids.insert((GroupID)alphaIndexGroupIdFastStructure[i++]);
+        }
+        alphaRelevantGroupIds.assign(ids.begin(), ids.end());
+    }
+    alphaForceUpdate = true;
+    pulseFullReset = true;
+
     fetchVanilaRotateGroups();
 }
     
@@ -207,7 +223,43 @@ void GroupManager::updateGroupStateBuffer() {
     updateAlphaValues();
     updatePulseEntries();
 
-    groupStateBuffer->flush(0, groupStateBuffer->getSize());
+    uploadChangedGroupStates();
+}
+
+// Uploads only the chunks of group states that differ from what the GPU
+// already has, instead of the whole buffer every frame. In most frames only
+// a handful of groups move, so this is a small fraction of the buffer.
+void GroupManager::uploadChangedGroupStates() {
+    constexpr usize CHUNK = 128; // 128 * 48 bytes = 6 KiB
+    const usize count = groupCombinationCount;
+    const usize stride = sizeof(GroupCombinationState);
+
+    if (uploadedGroupStates.size() != count) {
+        uploadedGroupStates.assign(groupStates, groupStates + count);
+        groupStateBuffer->write(groupStates, count * stride, 0);
+        return;
+    }
+
+    auto upload = [&](usize from, usize to) {
+        groupStateBuffer->write(groupStates + from, (to - from) * stride, from * stride);
+    };
+
+    usize runStart = SIZE_MAX;
+    for (usize c = 0; c < count; c += CHUNK) {
+        usize n = std::min(CHUNK, count - c);
+        bool changed = std::memcmp(groupStates + c, uploadedGroupStates.data() + c, n * stride) != 0;
+
+        if (changed) {
+            std::memcpy(uploadedGroupStates.data() + c, groupStates + c, n * stride);
+            if (runStart == SIZE_MAX)
+                runStart = c;
+        } else if (runStart != SIZE_MAX) {
+            upload(runStart, c);
+            runStart = SIZE_MAX;
+        }
+    }
+    if (runStart != SIZE_MAX)
+        upload(runStart, count);
 }
 
 void GroupManager::storeGroupStates(StoredGroupStates& storage) {
@@ -221,6 +273,10 @@ void GroupManager::storeGroupStates(StoredGroupStates& storage) {
 void GroupManager::restoreGroupStates(StoredGroupStates& storage) {
     usize numToCopy = std::min<usize>(storage.groupStates.size(), groupCombinationCount);
     std::memcpy(groupStates, storage.groupStates.data(), numToCopy * sizeof(GroupCombinationState));
+
+    // The restored states carry old opacity and pulse values; recompute all.
+    alphaForceUpdate = true;
+    pulseFullReset = true;
 
     std::copy(storage.isGroupToggledOn.begin(), storage.isGroupToggledOn.end(), isGroupToggledOn.begin());
 }
@@ -338,6 +394,8 @@ void GroupManager::resetGroupStates() {
         groupState.offset = glm::vec2(0, 0);
     }
     std::fill(isGroupToggledOn.begin(), isGroupToggledOn.end(), true);
+    alphaForceUpdate = true;
+    pulseFullReset = true;
 }
 
 void GroupManager::addGroupCombination(GroupCombination& comb, GroupCombinationIndex index) {
@@ -361,12 +419,25 @@ void GroupManager::addGroupCombination(GroupCombination& comb, GroupCombinationI
 }
 
 void GroupManager::updateAlphaValues() {
-    for (u32 id = 1; id <= maxGroupId; id++) {
-        if (isGroupToggledOn[id])
-            alphaValuesPerGroupId[id] = renderer.getPlayLayer()->m_effectManager->opacityModForGroup(id);
-        else
-            alphaValuesPerGroupId[id] = 0.0;
+    // Only groups the alpha structure reads matter. Previously every group id
+    // up to the highest one was queried from GD every frame.
+    auto effectManager = renderer.getPlayLayer()->m_effectManager;
+    bool changed = alphaForceUpdate;
+
+    for (GroupID id : alphaRelevantGroupIds) {
+        if (id <= 0 || id > maxGroupId)
+            continue;
+        float value = isGroupToggledOn[id] ? effectManager->opacityModForGroup(id) : 0.0f;
+        if (value != alphaValuesPerGroupId[id]) {
+            alphaValuesPerGroupId[id] = value;
+            changed = true;
+        }
     }
+
+    // Nothing changed: every combination already has the right opacity.
+    if (!changed)
+        return;
+    alphaForceUpdate = false;
 
     u32* alphaFast = alphaIndexGroupIdFastStructure.data();
     for (u32 alphaIndex = 0; alphaIndex < alphaIndiciesCount; alphaIndex++) {
@@ -419,10 +490,20 @@ void GroupManager::updatePulseEntries() {
 
     auto effectManager = renderer.getPlayLayer()->m_effectManager;
 
-    for (usize i = 0; i < getGroupCombinationCount(); i++)
-        groupStates[i].pulseIndex = 0;
+    // Clear last frame's pulse indices. Only the combinations that pulsed
+    // need clearing, except after a restore.
+    if (pulseFullReset) {
+        for (usize i = 0; i < getGroupCombinationCount(); i++)
+            groupStates[i].pulseIndex = 0;
+        pulseFullReset = false;
+    } else {
+        for (auto index : pulsingCombinationsLastFrame)
+            groupStates[index].pulseIndex = 0;
+    }
+    pulsingCombinationsLastFrame.clear();
 
-    std::vector<GroupCombinationIndex> pulsingGroupCombs;
+    static std::vector<GroupCombinationIndex> pulsingGroupCombs;
+    pulsingGroupCombs.clear();
 
     for (GroupID gid = 0; gid < effectManager->m_unkVector2f0.size(); gid++) {
         if (!effectManager->m_unkVector2f0[gid] || gid >= groupCombinationIndiciesPerGroupId.size())
@@ -432,7 +513,8 @@ void GroupManager::updatePulseEntries() {
             pulsingGroupCombs.push_back(groupComb);
     }
 
-    std::vector<PulseEntry> pulseEntries;
+    static std::vector<PulseEntry> pulseEntries;
+    pulseEntries.clear();
 
     // This is so that pulse index 0 can be skipped immediately without
     // having to be checked
@@ -469,11 +551,23 @@ void GroupManager::updatePulseEntries() {
 
         pulseEntries.push_back(PulseEntry::endIndicator());
         groupStates[groupCombIndex].pulseIndex = pulseIndex;
+        pulsingCombinationsLastFrame.push_back(groupCombIndex);
     }
 
     pulseEntryBufferEnsureSize(pulseEntries.size() * sizeof(PulseEntry));
-    pulseEntryBuffer->write(std::span<PulseEntry>(pulseEntries));
-    pulseEntryBuffer->flush(0, pulseEntries.size() * sizeof(PulseEntry));
+
+    // Skip the upload when the entries are the same as last frame (always the
+    // case in levels without pulse triggers).
+    usize byteSize = pulseEntries.size() * sizeof(PulseEntry);
+    const u8* bytes = (const u8*)pulseEntries.data();
+    bool same = uploadedPulseEntryBuffer == pulseEntryBuffer.get() &&
+                uploadedPulseEntries.size() == byteSize &&
+                std::memcmp(uploadedPulseEntries.data(), bytes, byteSize) == 0;
+    if (!same) {
+        pulseEntryBuffer->write(std::span<PulseEntry>(pulseEntries));
+        uploadedPulseEntries.assign(bytes, bytes + byteSize);
+        uploadedPulseEntryBuffer = pulseEntryBuffer.get();
+    }
 }
 
 #define PULSE_ENTRY_BUFFER_SIZE_STEP (32 * 1024)

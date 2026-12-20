@@ -173,6 +173,8 @@ private:
 
     void updatePulseEntries();
 
+    void uploadChangedGroupStates();
+
     void pulseEntryBufferEnsureSize(usize size);
 
 private:
@@ -194,6 +196,24 @@ private:
     std::vector<u32> alphaIndexGroupIdFastStructure;
     std::vector<float> alphaValuesPerGroupId;
     std::vector<float> alphaValuesPerAlphaIndex;
+
+    // Group ids that some alpha index depends on. Only these need their
+    // opacity read from GD each frame.
+    std::vector<GroupID> alphaRelevantGroupIds;
+    // Recompute every combination's opacity next frame even if no group's
+    // opacity changed (after reset / checkpoint restore).
+    bool alphaForceUpdate = true;
+
+    //// VARIABLES FOR PARTIAL UPLOADS ////
+
+    // What the GPU currently has, to upload only chunks that changed
+    std::vector<GroupCombinationState> uploadedGroupStates;
+    // Combinations that had a non-zero pulse index last frame
+    std::vector<GroupCombinationIndex> pulsingCombinationsLastFrame;
+    // Reset every combination's pulse index next frame (after a restore)
+    bool pulseFullReset = true;
+    std::vector<u8> uploadedPulseEntries;
+    Buffer* uploadedPulseEntryBuffer = nullptr;
 
     //// CHECKPOINT STORAGE ////
 
