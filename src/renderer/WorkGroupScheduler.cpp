@@ -54,13 +54,8 @@ void SortedObjectBatch::bindBuffers() {
 }
 
 WorkGroupScheduler::WorkGroupScheduler() {
-    if (maxWorkGroupCount == -1) {
-        maxWorkGroupCount = getGPUCoreCount();
-        if (maxWorkGroupCount == -1)
-            maxWorkGroupCount = 8000; // dummy value
-        else
-            maxWorkGroupCount = (double)maxWorkGroupCount * WORK_GROUPS_PER_GPU_CORES;
-    }
+    // Work groups now have a fixed size (one sprite per shader invocation),
+    // so the GPU core count is no longer needed.
 }
 
 WorkGroupScheduler::~WorkGroupScheduler() {
@@ -192,11 +187,11 @@ void WorkGroupScheduler::GenerationJob::generateSortedBatchForBlendStates() {
     inputSpriteIndicies.clear();
     inputSpriteIndicies.reserve(spriteCount);
 
-    u32 approxWorkGroupCount = std::min<u32>(spriteCount, maxWorkGroupCount);
-    u32 approxSpritesPerWorkGroup = spriteCount / approxWorkGroupCount;
+    // Each work group holds up to CULLING_WORK_GROUP_SIZE sprites of one layer.
+    u32 approxSpritesPerWorkGroup = CULLING_WORK_GROUP_SIZE;
 
     workGroups.clear();
-    workGroups.reserve(approxWorkGroupCount + 100);
+    workGroups.reserve(spriteCount / CULLING_WORK_GROUP_SIZE + sortedSpriteLayers.size() + 1);
 
     currentSpriteIndex = 0;
 

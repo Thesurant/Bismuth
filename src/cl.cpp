@@ -189,6 +189,5 @@ isize getGPUCoreCount() {
     return gpuCoreCount;
 }
 
-$on_mod(Loaded) {
-    getGPUCoreCount();
-}
+// The OpenCL core-count probe is no longer run: the culling shader uses
+// fixed-size work groups, so it doesn't need the GPU core count.

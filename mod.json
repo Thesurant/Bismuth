@@ -38,14 +38,6 @@
 			"type": "bool",
 			"default": true
 		},
-		"gpu_core_count": {
-			"name": "GPU core count",
-			"type": "int",
-			"default": 0,
-			"max": 20000,
-			"min": 0,
-			"description": "Here, you can manually specify your GPU core count. If set at 0, Bismuth attempts to find the core count manually. If it can't find it, make sure you set this value correctly. You can also try different values to see how it affects performance."
-		},
 		"debug_tools": {
 			"name": "Enable debug tools",
 			"type": "bool",

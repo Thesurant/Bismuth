@@ -2,7 +2,13 @@
 
 #include "shared.h"
 
-layout (local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+// One invocation per sprite. Each work group covers up to
+// CULLING_WORK_GROUP_SIZE consecutive sprites of a single layer and writes
+// its visible triangles, in draw order, into its own slice of the culled
+// index buffer. The output offsets come from a prefix sum in shared memory.
+layout (local_size_x = CULLING_WORK_GROUP_SIZE, local_size_y = 1, local_size_z = 1) in;
+
+shared uint s_triangleScan[CULLING_WORK_GROUP_SIZE];
 
 /*
     This buffer contains indicies into the input sprite buffer
@@ -25,7 +31,6 @@ uint objectIndex;
 uint spriteType;
 vec2 objectPosition;
 vec2 vertexOffset;
-uint culledIndexBufferOutputIndex = 0;
 
 //// HELPER FUNCTION PREDECLARATIONS ////
 bool isObjectOnScreen();
@@ -33,7 +38,12 @@ float calculateAudioScale();
 vec4 calculateInvisibleBlockColorAndOpacity(vec4 color);
 
 //// PROCESS SPRITE FUNCTION ////
-void processSprite(uint preCulledSpriteIndex) {
+// Computes the sprite's on-screen state and writes it to the raw sprite
+// buffer. Returns how many triangles it contributes (0 if culled) and,
+// through `triangleStart`, where its triangles start in the vertex buffer.
+uint processSprite(uint preCulledSpriteIndex, out uint triangleStart) {
+    triangleStart = 0u;
+
     vec2 startPosition         = PreCulledSprite_startPosition[preCulledSpriteIndex];
     uint groupCombinationIndex = PreCulledSprite_groupCombinationIndex[preCulledSpriteIndex];
 
@@ -43,7 +53,7 @@ void processSprite(uint preCulledSpriteIndex) {
     objectPosition = state.positionalTransform * startPosition + state.offset;
 
     if (!isObjectOnScreen())
-        return;
+        return 0u;
 
     uint spriteIndex = u_spriteRemapIndicies[preCulledSpriteIndex];
 
@@ -153,34 +163,56 @@ void processSprite(uint preCulledSpriteIndex) {
         color.a *= blackChildOpacity;
 
     if (color.a <= 0.0)
-        return;
+        return 0u;
 
     //// SAVE DATA INTO RAW SPRITE BUFFER ////
     RawSprite_position[spriteIndex] = objectPosition;
     RawSprite_localTransform[spriteIndex] = objectLocalTransform;
     RawSprite_color[spriteIndex] = packUnorm4x8(color);
 
-    //// WRITE THE SPRITE INDICIES ////
-    uint indexEnd = sprite.indexStart + sprite.indexCount;
-
-    for (uint i = sprite.indexStart; i < indexEnd; i++) {
-        u_culledTriIndicies[culledIndexBufferOutputIndex] = i;//u_inputIndicies[i];
-        culledIndexBufferOutputIndex++;
-    }
+    triangleStart = sprite.indexStart;
+    return sprite.indexCount;
 }
 
 //// MAIN FUNCTION ////
 void main() {
     uint workGroupIndex = gl_WorkGroupID.x;
+    uint localIndex     = gl_LocalInvocationIndex;
 
     WorkGroup workGroup = u_workGroups[workGroupIndex];
-    culledIndexBufferOutputIndex = workGroup.culledIndexBufferOutputIndex;
 
-    for (uint i = workGroup.inputSpriteStart; i < workGroup.inputSpriteEnd; i++)
-        processSprite(i);
+    // 1. Each invocation handles one sprite.
+    uint preCulledSpriteIndex = workGroup.inputSpriteStart + localIndex;
+    uint triangleCount = 0u;
+    uint triangleStart = 0u;
+    if (preCulledSpriteIndex < workGroup.inputSpriteEnd)
+        triangleCount = processSprite(preCulledSpriteIndex, triangleStart);
+
+    // 2. Inclusive prefix sum of triangle counts across the work group
+    //    (Hillis-Steele). The loop bound is a constant, so every invocation
+    //    reaches every barrier.
+    s_triangleScan[localIndex] = triangleCount;
+    memoryBarrierShared();
+    barrier();
+
+    for (uint offset = 1u; offset < uint(CULLING_WORK_GROUP_SIZE); offset <<= 1u) {
+        uint addend = (localIndex >= offset) ? s_triangleScan[localIndex - offset] : 0u;
+        memoryBarrierShared();
+        barrier();
+        s_triangleScan[localIndex] += addend;
+        memoryBarrierShared();
+        barrier();
+    }
+
+    // 3. Write this sprite's triangle indices right after those of the
+    //    sprites before it, which keeps the original draw order.
+    uint outputIndex = workGroup.culledIndexBufferOutputIndex + s_triangleScan[localIndex] - triangleCount;
+    for (uint i = 0u; i < triangleCount; i++)
+        u_culledTriIndicies[outputIndex + i] = triangleStart + i;
 
     //// WRITE THE DRAW COMMAND ////
-    u_drawCommands[workGroupIndex].count = (culledIndexBufferOutputIndex - workGroup.culledIndexBufferOutputIndex) * 3;
+    if (localIndex == uint(CULLING_WORK_GROUP_SIZE) - 1u)
+        u_drawCommands[workGroupIndex].count = s_triangleScan[localIndex] * 3u;
 }
 
 //// HELPER FUNCTIONS ////

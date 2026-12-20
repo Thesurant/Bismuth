@@ -452,16 +452,6 @@ public:
             return;
         }
 
-        if (getGPUCoreCount() == -1) {
-            FLAlertLayer::create(
-                "No core count!",
-                "Bismuth could not find the core count of your GPU!\n"
-                "This is likely due to your GPU being AMD which is a hassle to get the core count of.\n"
-                "Make sure you search up your *GPU* core count, go to Bismuth settings, and set it there.\n",
-                "Ok"
-            )->show();
-        }
-
         if (isIntelGPU()) {
             FLAlertLayer::create(
                 "Bismuth warning!",
