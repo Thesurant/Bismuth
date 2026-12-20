@@ -87,6 +87,7 @@ private:
         u32 inputSpriteIndex;
         u32 triCount;
         u32 groupCombinationIndex;
+        glm::vec2 startPosition; // copied on the main thread; workers must not read `object`
         GameObject* object;
 
         LayerKey getFullLayerKey(const ColorChannelBlendStates& blendStates) const;

@@ -86,22 +86,29 @@ inline usize alignUp(usize value, usize align) {
 
 std::string byteSizeToString(usize size);
 
+// glGetString returns NULL when no GL context is current (or on driver
+// errors); strcmp(NULL, ...) crashes. Always go through this.
+inline const char* glStringOrEmpty(GLenum name) {
+    auto str = (const char*)glGetString(name);
+    return str ? str : "";
+}
+
 inline bool isNVidiaGPU() {
-    return strcmp((const char*)glGetString(GL_VENDOR), "NVIDIA Corporation") == 0;
+    return strcmp(glStringOrEmpty(GL_VENDOR), "NVIDIA Corporation") == 0;
 }
 
 inline bool isAMDGPU() {
-    return strcmp((const char*)glGetString(GL_VENDOR), "AMD") == 0;
+    return strcmp(glStringOrEmpty(GL_VENDOR), "AMD") == 0;
 }
 
 inline bool isIntelGPU() {
-    auto vendor = std::string((const char*)glGetString(GL_VENDOR));
-    auto renderer = std::string((const char*)glGetString(GL_RENDERER));
+    auto vendor = std::string(glStringOrEmpty(GL_VENDOR));
+    auto renderer = std::string(glStringOrEmpty(GL_RENDERER));
     return vendor == "Intel" && !renderer.starts_with("Mesa");
 }
 
 inline bool isQualcommGPU() {
-    return strcmp((const char*)glGetString(GL_VENDOR), "Qualcomm") == 0;
+    return strcmp(glStringOrEmpty(GL_VENDOR), "Qualcomm") == 0;
 }
 
 bool isOpenGLAtLeastVersion(u32 major, u32 minor);

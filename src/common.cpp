@@ -20,7 +20,7 @@ std::string byteSizeToString(usize size) {
 }
 
 bool isOpenGLAtLeastVersion(u32 major, u32 minor) {
-    std::string version = (const char*)glGetString(GL_VERSION);
+    std::string version = glStringOrEmpty(GL_VERSION);
     if (version.starts_with("OpenGL ES"))
         return false;
 

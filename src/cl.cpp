@@ -167,13 +167,20 @@ isize getGPUCoreCount() {
     if (setting != 0)
         return setting;
 
+    if (!wglGetCurrentContext())
+        return -1;
+
     if (isAMDGPU() || isQualcommGPU())
         return -1;
 
-    if (strcmp((const char*)glGetString(GL_VENDOR), "Microsoft Corporation") == 0)
+    if (strcmp(glStringOrEmpty(GL_VENDOR), "Microsoft Corporation") == 0)
         return -1;
 
     if (fetchFailed)
+        return -1;
+
+    // At mod load there may be no GL context yet. Don't cache a failure.
+    if (!wglGetCurrentContext())
         return -1;
 
     if (!gpuCoreCountFetched)

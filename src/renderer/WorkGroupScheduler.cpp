@@ -64,6 +64,14 @@ WorkGroupScheduler::WorkGroupScheduler() {
 }
 
 WorkGroupScheduler::~WorkGroupScheduler() {
+    // Members are destroyed in reverse order of declaration, so without this
+    // `finishedGenerationJobs`, `sortedBatchesPerBlendStates` and `mutex` are
+    // freed BEFORE `currentGenerationJobs` (whose destructors join the
+    // threads). A job still running when the level closes then locks a
+    // destroyed mutex and writes into freed maps: a use-after-free crash
+    // that depends on thread timing.
+    waitForJobs();
+
     if (thread.joinable())
         thread.join();
 }
@@ -88,6 +96,7 @@ void WorkGroupScheduler::addSprite(
         .inputSpriteIndex = inputSpriteIndex,
         .triCount = triCount,
         .groupCombinationIndex = Renderer::get()->getGroupManager().getGroupCombinationIndexForObject(object),
+        .startPosition = ccPointToGLM(object->m_startPosition),
         .object = object
     });
 }
@@ -275,7 +284,7 @@ void WorkGroupScheduler::GenerationJob::generateWorkGroupsForLayer(
             // log::info("sprite {}", sprite->colorChannelId);
 
             (*preCulledSprites)[currentSpriteIndex].groupCombinationIndex = sprite->groupCombinationIndex;
-            (*preCulledSprites)[currentSpriteIndex].startPosition = ccPointToGLM(sprite->object->m_startPosition);
+            (*preCulledSprites)[currentSpriteIndex].startPosition = sprite->startPosition;
 
             currentSpriteIndex++;
             spritesToAdd--;

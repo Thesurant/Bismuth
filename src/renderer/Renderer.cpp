@@ -60,8 +60,13 @@ bool Renderer::init(PlayLayer* layer, CCArray* levelObjects) {
         return false;
     }
 
+    static bool glFunctionsOk = false;
     if (!hasLoadedNewerOpenGLFunctions())
-        loadNewerOpenGLFunctions();
+        glFunctionsOk = loadNewerOpenGLFunctions();
+    if (!glFunctionsOk) {
+        log::error("Required OpenGL functions are missing, falling back to vanilla rendering");
+        return false;
+    }
 
     this->layer = layer;
     
@@ -588,8 +593,9 @@ void Renderer::predictBlendingStates() {
 
     ColorChannelBlendStates blendStates;
 
+    const auto& startActions = layer->m_levelSettings->m_effectManager->m_colorActionVector;
     for (int i = 0; i < blendStates.size(); i++) {
-        auto action = layer->m_levelSettings->m_effectManager->m_colorActionVector[i];
+        auto action = i < (int)startActions.size() ? startActions[i] : nullptr;
         blendStates[i] = (action ? action->m_blending : false) && usedColorChannels.contains(i);
     }
 
@@ -625,8 +631,10 @@ void Renderer::predictBlendingStates() {
 void Renderer::fetchBlendingStates() {
     std::fill(colorChannelsIsBlending.begin(), colorChannelsIsBlending.end(), false);
 
+    const auto& actions = layer->m_effectManager->m_colorActionVector;
     for (i32 i : usedColorChannelList) {
-        auto action = layer->m_effectManager->m_colorActionVector[i];
+        if (i >= (i32)actions.size()) continue;
+        auto action = actions[i];
 
         if (action && action->m_blending)
             colorChannelsIsBlending[i] = true;

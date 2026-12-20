@@ -1,5 +1,6 @@
 #define GLAD_API_CALL
 #include "gl.hpp"
+#include <Geode/loader/Log.hpp>
 
 struct CastableFuncPtr {
     void* ptr;
@@ -24,7 +25,7 @@ bool hasLoadedNewerOpenGLFunctions() {
     return loaded;
 }
 
-void loadNewerOpenGLFunctions() {
+bool loadNewerOpenGLFunctions() {
     glMultiDrawElementsIndirect = glGetProcAddress("glMultiDrawElementsIndirect");
     glMultiDrawArraysIndirect = glGetProcAddress("glMultiDrawArraysIndirect");
     glDispatchCompute = glGetProcAddress("glDispatchCompute");
@@ -33,6 +34,25 @@ void loadNewerOpenGLFunctions() {
     glShaderStorageBlockBinding = glGetProcAddress("glShaderStorageBlockBinding");
 
     loaded = true;
+
+    struct Required { const char* name; void* ptr; };
+    const Required required[] = {
+        { "glMultiDrawArraysIndirect",   (void*)glMultiDrawArraysIndirect },
+        { "glDispatchCompute",           (void*)glDispatchCompute },
+        { "glGetProgramResourceIndex",   (void*)glGetProgramResourceIndex },
+        { "glShaderStorageBlockBinding", (void*)glShaderStorageBlockBinding },
+        { "glMemoryBarrier",             (void*)glMemoryBarrier },
+        { "glBindBufferBase",            (void*)glBindBufferBase },
+    };
+
+    bool ok = true;
+    for (auto& fn : required) {
+        if (!fn.ptr) {
+            geode::log::error("Missing OpenGL function: {}", fn.name);
+            ok = false;
+        }
+    }
+    return ok;
 }
 
 static int storedVAO;

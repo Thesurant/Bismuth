@@ -45,7 +45,8 @@ GLAD_API_CALL PFNGLSHADERSTORAGEBLOCKBINDINGPROC glad_glShaderStorageBlockBindin
 #define glShaderStorageBlockBinding glad_glShaderStorageBlockBinding
 
 bool hasLoadedNewerOpenGLFunctions();
-void loadNewerOpenGLFunctions();
+// Returns false if a function Bismuth needs is missing.
+bool loadNewerOpenGLFunctions();
 
 void storeVAO();
 void restoreVAO();
