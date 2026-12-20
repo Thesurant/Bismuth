@@ -88,6 +88,9 @@ private:
         u32 triCount;
         u32 groupCombinationIndex;
         glm::vec2 startPosition; // copied on the main thread; workers must not read `object`
+        // Representative group combination of this sprite's transform
+        // combination. Sprites with the same value always move together.
+        u32 cullingCombinationIndex;
         GameObject* object;
 
         LayerKey getFullLayerKey(const ColorChannelBlendStates& blendStates) const;

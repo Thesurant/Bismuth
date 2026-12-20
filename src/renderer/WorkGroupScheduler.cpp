@@ -1,4 +1,5 @@
 #include "WorkGroupScheduler.hpp"
+#include <limits>
 #include "Renderer.hpp"
 #include "../cl.hpp"
 
@@ -92,6 +93,9 @@ void WorkGroupScheduler::addSprite(
         .triCount = triCount,
         .groupCombinationIndex = Renderer::get()->getGroupManager().getGroupCombinationIndexForObject(object),
         .startPosition = ccPointToGLM(object->m_startPosition),
+        .cullingCombinationIndex = Renderer::get()->getGroupManager().getFirstGroupIndexOfTransformIndex(
+            Renderer::get()->getGroupManager().getTransformCombinationIndexForObject(object)
+        ),
         .object = object
     });
 }
@@ -271,6 +275,10 @@ void WorkGroupScheduler::GenerationJob::generateWorkGroupsForLayer(
         u32 culledOutputIndex = culledIndexBufferOutputIndex;
         u32 startIndex = inputSpriteIndicies.size();
 
+        glm::vec2 boundsMin( std::numeric_limits<float>::max());
+        glm::vec2 boundsMax(-std::numeric_limits<float>::max());
+        u32 sharedCombination = sprites[i]->cullingCombinationIndex;
+
         while (spritesToAdd > 0 && i < sprites.size()) {
             auto sprite = sprites[i];
             inputSpriteIndicies.push_back(sprite->inputSpriteIndex);
@@ -281,6 +289,11 @@ void WorkGroupScheduler::GenerationJob::generateWorkGroupsForLayer(
             (*preCulledSprites)[currentSpriteIndex].groupCombinationIndex = sprite->groupCombinationIndex;
             (*preCulledSprites)[currentSpriteIndex].startPosition = sprite->startPosition;
 
+            boundsMin = glm::min(boundsMin, sprite->startPosition);
+            boundsMax = glm::max(boundsMax, sprite->startPosition);
+            if (sprite->cullingCombinationIndex != sharedCombination)
+                sharedCombination = WORK_GROUP_MIXED_COMBINATIONS;
+
             currentSpriteIndex++;
             spritesToAdd--;
             i++;
@@ -290,10 +303,13 @@ void WorkGroupScheduler::GenerationJob::generateWorkGroupsForLayer(
 
         // log::info("  - Work group {} = (index={}, count={}), {}", workGroups.size(), startIndex, endIndex - startIndex, culledOutputIndex);
 
-        workGroups.push_back({
-            .inputSpriteStart = startIndex,
-            .inputSpriteEnd   = endIndex,
-            .culledIndexBufferOutputIndex = culledOutputIndex
-        });
+        WorkGroup workGroup {};
+        workGroup.inputSpriteStart = startIndex;
+        workGroup.inputSpriteEnd   = endIndex;
+        workGroup.culledIndexBufferOutputIndex = culledOutputIndex;
+        workGroup.groupCombinationIndex = sharedCombination;
+        workGroup.startPositionMin = boundsMin;
+        workGroup.startPositionMax = boundsMax;
+        workGroups.push_back(workGroup);
     }
 }

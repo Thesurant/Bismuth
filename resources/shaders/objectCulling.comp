@@ -34,6 +34,7 @@ vec2 vertexOffset;
 
 //// HELPER FUNCTION PREDECLARATIONS ////
 bool isObjectOnScreen();
+bool isWorkGroupOnScreen(WorkGroup workGroup);
 float calculateAudioScale();
 vec4 calculateInvisibleBlockColorAndOpacity(vec4 color);
 
@@ -181,6 +182,17 @@ void main() {
 
     WorkGroup workGroup = u_workGroups[workGroupIndex];
 
+    // 0. If every sprite shares one group combination, test the whole work
+    //    group's bounding box first. Off-screen groups (most of a long level)
+    //    exit here before reading any per-sprite data. Every invocation takes
+    //    the same branch, so returning before the barriers below is fine.
+    if (workGroup.groupCombinationIndex != WORK_GROUP_MIXED_COMBINATIONS &&
+        !isWorkGroupOnScreen(workGroup)) {
+        if (localIndex == 0u)
+            u_drawCommands[workGroupIndex].count = 0u;
+        return;
+    }
+
     // 1. Each invocation handles one sprite.
     uint preCulledSpriteIndex = workGroup.inputSpriteStart + localIndex;
     uint triangleCount = 0u;
@@ -216,13 +228,46 @@ void main() {
 }
 
 //// HELPER FUNCTIONS ////
+
+// Conservative: false only if every sprite in the work group would fail
+// isObjectOnScreen(). The group's transform is linear plus an offset, so the
+// transformed box is a parallelogram that contains every transformed start
+// position. If all four corners are past the same edge of the (margin-
+// expanded) camera rectangle, every sprite is too.
+bool isWorkGroupOnScreen(WorkGroup workGroup) {
+    GroupCombinationState state = u_groupCombinationStates[workGroup.groupCombinationIndex];
+
+    vec2 corners[4] = vec2[4](
+        workGroup.startPositionMin,
+        vec2(workGroup.startPositionMax.x, workGroup.startPositionMin.y),
+        workGroup.startPositionMax,
+        vec2(workGroup.startPositionMin.x, workGroup.startPositionMax.y)
+    );
+
+    vec2 screenMin = vec2( 1e30);
+    vec2 screenMax = vec2(-1e30);
+    for (int i = 0; i < 4; i++) {
+        vec2 offset = (state.positionalTransform * corners[i] + state.offset) - u_cameraPosition;
+        vec2 screenPos = vec2(dot(u_cameraRight, offset), dot(u_cameraUp, offset));
+        screenMin = min(screenMin, screenPos);
+        screenMax = max(screenMax, screenPos);
+    }
+
+    const float threshold = CULLING_SCREEN_MARGIN;
+
+    return screenMax.x >= -threshold &&
+           screenMin.x <= u_cameraSize.x + threshold &&
+           screenMax.y >= -threshold &&
+           screenMin.y <= u_cameraSize.y + threshold;
+}
+
 bool isObjectOnScreen() {
     vec2 offset = objectPosition - u_cameraPosition;
     // return dot(offset, offset) < 400;
 
     vec2 screenPos = vec2(dot(u_cameraRight, offset), dot(u_cameraUp, offset));
 
-    const float threshold = 100.0;
+    const float threshold = CULLING_SCREEN_MARGIN;
 
     return screenPos.x >= -threshold &&
            screenPos.x <= u_cameraSize.x + threshold &&
