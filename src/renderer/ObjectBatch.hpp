@@ -10,6 +10,10 @@
 #include "math/ConvexList.hpp"
 #include "ObjectUtils.hpp"
 #include "WorkGroupScheduler.hpp"
+
+// Below this many culling work groups (~64k sprites), drawing the empty
+// commands is cheaper than the extra packing pass.
+#define DRAW_PACKING_MIN_WORK_GROUPS 1024
 #include "../utils/GPUTimer.hpp"
 
 using namespace geode;
@@ -106,6 +110,10 @@ private:
     ColorChannelBlendStates lastBlendStates {};
     bool hasLastBlendStates = false;
     bool lastBatchWasExact = false;
+
+    // Whether this frame's draws use the packed command list (set in predraw;
+    // kept while paused, when predraw doesn't run).
+    bool packingActive = false;
 
     usize spriteCount = 0;
 

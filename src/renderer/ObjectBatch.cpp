@@ -272,7 +272,7 @@ void ObjectBatch::draw(const LayerKey& layer) {
     else
         ccGLBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
-    if (renderer.getDrawCompactionShader()) {
+    if (packingActive) {
         // Only the layer's non-empty draws, packed at the start of its range.
         sortedBatch->compactDrawCommandBuffer->bindAs(GL_DRAW_INDIRECT_BUFFER);
         sortedBatch->drawCountBuffer->bindAs(GL_PARAMETER_BUFFER);
@@ -347,8 +347,13 @@ void ObjectBatch::predraw() {
     // and every later draw paid for GL_ALL_BARRIER_BITS.
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
 
-    // Pack each layer's non-empty draw commands and count them.
-    if (auto compaction = renderer.getDrawCompactionShader()) {
+    // Pack each layer's non-empty draw commands and count them. Only worth it
+    // for big levels: the extra pass and barrier cost a fixed amount per
+    // frame, which outweighs skipping a few hundred empty draws on light
+    // levels.
+    auto compaction = renderer.getDrawCompactionShader();
+    packingActive = compaction && sortedBatch->workGroupCount >= DRAW_PACKING_MIN_WORK_GROUPS;
+    if (packingActive) {
         compaction->use();
         sortedBatch->bindCompactionBuffers();
         glDispatchCompute(sortedBatch->layerCount, 1, 1);
