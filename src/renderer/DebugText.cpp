@@ -5,6 +5,12 @@ using namespace geode::prelude;
 static constexpr CCPoint padding = {3, 3};
 
 void DebugText::setText(const std::string& str) {
+    // CCLabelBMFont::setString rebuilds every glyph sprite, so skip it
+    // when nothing changed (this is called every frame).
+    if (str == lastText)
+        return;
+    lastText = str;
+
     if (str == "") {
         setVisible(false);
         return;

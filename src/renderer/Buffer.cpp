@@ -4,9 +4,9 @@ using namespace geode::prelude;
 
 Buffer::~Buffer() {
     if (shouldMap) {
-        bindAs(GL_ARRAY_BUFFER);
-        glUnmapBuffer(GL_ARRAY_BUFFER);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        bindAs(GL_COPY_WRITE_BUFFER);
+        glUnmapBuffer(GL_COPY_WRITE_BUFFER);
+        glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
     } else
         delete[] mappedData;
     glDeleteBuffers(1, &id);
@@ -16,34 +16,26 @@ void Buffer::read(void* data, usize size, usize offset) {
     assert(data != nullptr);
     assert((offset + size) <= this->size);
 
-    i32 previouslyBoundBuffer;
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previouslyBoundBuffer);
-
-    glBindBuffer(GL_ARRAY_BUFFER, id);
-    glGetBufferSubData(GL_ARRAY_BUFFER, offset, size, data);
-
-    glBindBuffer(GL_ARRAY_BUFFER, previouslyBoundBuffer);
+    // GL_COPY_WRITE_BUFFER is never used by cocos, so binding to it doesn't
+    // disturb anything and there's no need to query (glGet*) and restore.
+    glBindBuffer(GL_COPY_WRITE_BUFFER, id);
+    glGetBufferSubData(GL_COPY_WRITE_BUFFER, offset, size, data);
 }
 
 void Buffer::write(void* data, usize size, usize offset) {
     assert(data != nullptr);
     assert((offset + size) <= this->size);
 
-    i32 previouslyBoundBuffer;
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previouslyBoundBuffer);
-
-    glBindBuffer(GL_ARRAY_BUFFER, id);
-    glBufferSubData(GL_ARRAY_BUFFER, offset, size, data);
-
-    glBindBuffer(GL_ARRAY_BUFFER, previouslyBoundBuffer);
+    glBindBuffer(GL_COPY_WRITE_BUFFER, id);
+    glBufferSubData(GL_COPY_WRITE_BUFFER, offset, size, data);
 }
 
 void* Buffer::map(i32 type) {
     if (mappedData) return nullptr;
 
     if (shouldMap) {
-        bindAs(GL_ARRAY_BUFFER);
-        mappedData = (u8*)glMapBuffer(GL_ARRAY_BUFFER, type);
+        bindAs(GL_COPY_WRITE_BUFFER);
+        mappedData = (u8*)glMapBuffer(GL_COPY_WRITE_BUFFER, type);
     } else {
         mappedData = new u8[size];
     }
@@ -54,8 +46,8 @@ void Buffer::unmap() {
     if (!mappedData) return;
 
     if (shouldMap) {
-        bindAs(GL_ARRAY_BUFFER);
-        glUnmapBuffer(GL_ARRAY_BUFFER);
+        bindAs(GL_COPY_WRITE_BUFFER);
+        glUnmapBuffer(GL_COPY_WRITE_BUFFER);
     } else {
         delete[] mappedData;
     }
@@ -66,8 +58,8 @@ void Buffer::flush(usize offset, usize size) {
     if (!mappedData) return;
 
     if (shouldMap) {
-        bindAs(GL_ARRAY_BUFFER);
-        glFlushMappedBufferRange(GL_ARRAY_BUFFER, offset, size);
+        bindAs(GL_COPY_WRITE_BUFFER);
+        glFlushMappedBufferRange(GL_COPY_WRITE_BUFFER, offset, size);
     } else {
         write(mappedData + offset, size, offset);
     }
@@ -79,13 +71,8 @@ UPtr<Buffer> Buffer::create(const char* name, usize size, GLenum usage) {
 
     glObjectLabel(GL_BUFFER, buffer, strlen(name), name);
 
-    i32 previouslyBoundBuffer;
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previouslyBoundBuffer);
-
-    glBindBuffer(GL_ARRAY_BUFFER, buffer);
-    glBufferData(GL_ARRAY_BUFFER, size, NULL, usage);
-
-    glBindBuffer(GL_ARRAY_BUFFER, previouslyBoundBuffer);
+    glBindBuffer(GL_COPY_WRITE_BUFFER, buffer);
+    glBufferData(GL_COPY_WRITE_BUFFER, size, NULL, usage);
 
     auto ret = std::make_unique<Buffer>();
     ret->name = name;

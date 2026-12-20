@@ -168,6 +168,11 @@ bool Renderer::init(PlayLayer* layer, CCArray* levelObjects) {
         sorter.addGameObject(object);
     }
 
+    for (i32 channel : usedColorChannels) {
+        if (channel >= 0 && channel < (i32)colorChannelsIsBlending.size())
+            usedColorChannelList.push_back(channel);
+    }
+
     predictBlendingStates();
 
     DEBUG_LOG("m_lightBGColor: {}", layer->m_lightBGColor);
@@ -620,10 +625,10 @@ void Renderer::predictBlendingStates() {
 void Renderer::fetchBlendingStates() {
     std::fill(colorChannelsIsBlending.begin(), colorChannelsIsBlending.end(), false);
 
-    for (i32 i = 0; i < colorChannelsIsBlending.size(); i++) {
+    for (i32 i : usedColorChannelList) {
         auto action = layer->m_effectManager->m_colorActionVector[i];
 
-        if (action && action->m_blending && usedColorChannels.contains(i))
+        if (action && action->m_blending)
             colorChannelsIsBlending[i] = true;
     }
 
@@ -634,9 +639,6 @@ void Renderer::fetchBlendingStates() {
 
 void Renderer::update(float dt) {
     gameTimer += dt;
-
-    if (debugText->isVisible())
-        updateDebugText();
 
     auto& gstate = layer->m_gameState;
     cameraCenterPos = ccPointToGLM(gstate.m_cameraLastPosition + CCPoint(layer->m_cameraWidth * 0.5, layer->m_cameraHeight * 0.5));

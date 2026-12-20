@@ -255,14 +255,16 @@ void ObjectBatch::draw(const LayerKey& layer) {
 
     const auto& range = sortedBatch->workGroupRangePerLayerKey[layer];
 
+    // Always (re)bind instead of asking the driver which program is current:
+    // glGetIntegerv forces a sync with threaded drivers (NVIDIA threaded
+    // optimization, Mesa glthread). ccGLUseProgram is cached, and buffer
+    // binds are cheap.
     auto shader = renderer.getDrawingShader();
-    if (!shader->isInUse()) {
-        shader->use();
-        rawSpriteBuffer->bind();
-        sortedBatch->drawCommandBuffer->bindAs(GL_DRAW_INDIRECT_BUFFER);
-        vertexBuffer->bindAsStorageBuffer(VERTEX_BUFFER_BINDING);
-        culledIndexBuffer->bindAsStorageBuffer(CULLED_TRI_INDEX_BUFFER);
-    }
+    shader->use();
+    rawSpriteBuffer->bind();
+    sortedBatch->drawCommandBuffer->bindAs(GL_DRAW_INDIRECT_BUFFER);
+    vertexBuffer->bindAsStorageBuffer(VERTEX_BUFFER_BINDING);
+    culledIndexBuffer->bindAsStorageBuffer(CULLED_TRI_INDEX_BUFFER);
 
     ccGLBindTexture2D(spriteSheet->getName());
 
@@ -277,8 +279,6 @@ void ObjectBatch::draw(const LayerKey& layer) {
         range.count,
         sizeof(DrawCommand)
     );
-
-    glMemoryBarrier(GL_ALL_BARRIER_BITS);
 }
 
 void ObjectBatch::predraw() {
@@ -287,15 +287,32 @@ void ObjectBatch::predraw() {
 
     const auto& blendStates = renderer.getColorChannelBlendStates();
 
+    // Blend states rarely change. Skip the map lookup (1101-byte keys,
+    // under a mutex) while they stay the same.
+    bool statesChanged = !hasLastBlendStates || blendStates != lastBlendStates;
+
     // This uses a different thread to avoid a lag spike
-    auto newSortedBatch = workGroupScheduler.fetchSortedBatchForBlendStates(blendStates);
-    if (newSortedBatch)
+    auto newSortedBatch = (statesChanged || !lastBatchWasExact)
+        ? workGroupScheduler.fetchSortedBatchForBlendStates(blendStates)
+        : nullptr;
+    if (newSortedBatch) {
         sortedBatch = newSortedBatch;
-    else if (!sortedBatch) {
+        lastBlendStates = blendStates;
+        hasLastBlendStates = true;
+        lastBatchWasExact = true;
+    } else if (statesChanged) {
+        // Still generating: keep drawing the old batch, ask again next frame.
+        lastBatchWasExact = false;
+    }
+
+    if (!sortedBatch) {
         workGroupScheduler.waitForJobs();
         sortedBatch = workGroupScheduler.fetchSortedBatchForBlendStates(blendStates);
         if (!sortedBatch)
             return;
+        lastBlendStates = blendStates;
+        hasLastBlendStates = true;
+        lastBatchWasExact = true;
     }
 
     Shader* computeShader = renderer.getCullingComputeShader();
@@ -306,7 +323,16 @@ void ObjectBatch::predraw() {
     renderer.bindCullingComputeShaderBuffers();
     sortedBatch->bindBuffers();
 
+    // Last frame's draws read the buffers this dispatch writes (write after read).
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+
     glDispatchCompute(sortedBatch->workGroupCount, 1, 1);
+
+    // Make the results visible to the vertex shader (SSBO reads) and to
+    // glMultiDrawArraysIndirect (draw commands). Once per frame, before the
+    // first layer draw. Previously the first draw of a frame had no barrier
+    // and every later draw paid for GL_ALL_BARRIER_BITS.
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
 
     cullingComputeShaderTimer.stop();
 }

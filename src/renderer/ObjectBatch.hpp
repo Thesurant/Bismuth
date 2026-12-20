@@ -103,6 +103,10 @@ private:
     WorkGroupScheduler workGroupScheduler;
     SortedObjectBatch* sortedBatch = nullptr;
 
+    ColorChannelBlendStates lastBlendStates {};
+    bool hasLastBlendStates = false;
+    bool lastBatchWasExact = false;
+
     usize spriteCount = 0;
 
     std::vector<ObjectVertex> verticies;

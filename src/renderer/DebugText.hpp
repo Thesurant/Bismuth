@@ -14,4 +14,5 @@ protected:
 private:
     cocos2d::CCLayerColor* backRectangle;
     cocos2d::CCLabelBMFont* label;
+    std::string lastText = "\x01"; // never matches the first real call
 };

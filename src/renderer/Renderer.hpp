@@ -152,6 +152,7 @@ private:
     bool disableObjectPulse = false;
 
     std::set<i32> usedColorChannels;
+    std::vector<i32> usedColorChannelList; // same contents, for fast per-frame loops
 
     std::map<std::string, std::string> debugTextEntries;
 
