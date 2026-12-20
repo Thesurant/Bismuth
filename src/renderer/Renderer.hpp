@@ -108,6 +108,8 @@ public:
 
     inline Shader* getCullingComputeShader() const { return cullingComputeShader.get(); }
     inline Shader* getDrawingShader() const { return shader.get(); }
+    // nullptr when draw packing isn't available
+    inline Shader* getDrawCompactionShader() const { return drawCompactionShader.get(); }
 
     bool useOptimizations();
 
@@ -185,6 +187,7 @@ private:
     UPtr<Shader> shader = nullptr;
     UPtr<Shader> basicShader = nullptr;
     UPtr<Shader> cullingComputeShader = nullptr;
+    UPtr<Shader> drawCompactionShader = nullptr;
 
     ColorChannelBuffer* colorChannelBuffer;
     UPtr<Buffer> colorChannelBufferObject = nullptr;

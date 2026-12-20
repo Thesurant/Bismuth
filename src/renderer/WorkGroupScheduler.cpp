@@ -35,11 +35,31 @@ void SortedObjectBatch::generateBuffers() {
 
     drawCommandBuffer->write(drawCommands.data(), drawCommandBuffer->getSize());
 
+    compactDrawCommandBuffer = Buffer::createGPUExclusive(
+        "CompactDrawCommandBuffer",
+        workGroups.size() * sizeof(DrawCommand)
+    );
+    if (compactDrawCommandBuffer && !drawCommands.empty())
+        compactDrawCommandBuffer->write(drawCommands.data(), compactDrawCommandBuffer->getSize());
+
+    layerCount = (u32)layerRanges.size();
+    layerRangeBuffer = Buffer::createStaticDraw(
+        "LayerRangeBuffer",
+        layerRanges.data(),
+        layerRanges.size() * sizeof(glm::uvec2)
+    );
+
+    std::vector<u32> zeroCounts(layerRanges.size(), 0);
+    drawCountBuffer = Buffer::createGPUExclusive("DrawCountBuffer", zeroCounts.size() * sizeof(u32));
+    if (drawCountBuffer && !zeroCounts.empty())
+        drawCountBuffer->write(zeroCounts.data(), drawCountBuffer->getSize());
+
     preCulledSpritesBuffer->flushAllAndUnmap();
 
     inputSpriteIndicies.clear();
     workGroups.clear();
     drawCommands.clear();
+    layerRanges.clear();
 
     haveBuffersBeenCreated = true;
 }
@@ -52,6 +72,13 @@ void SortedObjectBatch::bindBuffers() {
     workGroupBuffer->bindAsStorageBuffer(WORK_GROUP_BUFFER_BINDING);
     drawCommandBuffer->bindAsStorageBuffer(DRAW_COMMAND_BUFFER_BINDING);
     preCulledSpritesBuffer->bind();
+}
+
+void SortedObjectBatch::bindCompactionBuffers() {
+    drawCommandBuffer->bindAsStorageBuffer(0);
+    compactDrawCommandBuffer->bindAsStorageBuffer(1);
+    layerRangeBuffer->bindAsStorageBuffer(2);
+    drawCountBuffer->bindAsStorageBuffer(3);
 }
 
 WorkGroupScheduler::WorkGroupScheduler() {
@@ -201,6 +228,7 @@ void WorkGroupScheduler::GenerationJob::generateSortedBatchForBlendStates() {
 
     u32 outIndex = 0;
     std::map<LayerKey, WorkGroupRange> workGroupRangePerLayerKey;
+    std::vector<glm::uvec2> layerRanges;
 
     for (auto& [key, layer] : sortedSpriteLayers) {
         // log::info("Process layer: {}", key.toString());
@@ -210,8 +238,10 @@ void WorkGroupScheduler::GenerationJob::generateSortedBatchForBlendStates() {
 
         workGroupRangePerLayerKey[key] = {
             .offset = workGroupStartIndex,
-            .count  = workGroupEndIndex - workGroupStartIndex
+            .count  = workGroupEndIndex - workGroupStartIndex,
+            .layerIndex = (u32)layerRanges.size()
         };
+        layerRanges.push_back({ workGroupStartIndex, workGroupEndIndex - workGroupStartIndex });
 
         // log::info("Layer processed {}: (index={}, size={})", key.toString(), workGroupStartIndex, workGroupEndIndex - workGroupStartIndex);
     }
@@ -240,6 +270,7 @@ void WorkGroupScheduler::GenerationJob::generateSortedBatchForBlendStates() {
     sortedBatch->inputSpriteIndicies = std::move(inputSpriteIndicies);
     sortedBatch->workGroups = std::move(workGroups);
     sortedBatch->drawCommands = std::move(drawCommands);
+    sortedBatch->layerRanges = std::move(layerRanges);
     sortedBatch->preCulledSpritesBuffer = std::move(preCulledSprites);
 
     {

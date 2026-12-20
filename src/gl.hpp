@@ -19,6 +19,8 @@
 #define GL_SHADER_STORAGE_BARRIER_BIT 0x00002000
 #define GL_COMMAND_BARRIER_BIT 0x00000040
 #define GL_ALL_BARRIER_BITS 0xFFFFFFFF
+#define GL_PARAMETER_BUFFER 0x80EE
+#define GL_NUM_EXTENSIONS 0x821D
 
 #ifndef GLAD_API_CALL
 #define GLAD_API_CALL extern
@@ -26,6 +28,7 @@
 
 typedef void (*PFNGLMULTIDRAWELEMENTSINDIRECTPROC)(GLenum mode, GLenum type, const void * indirect, GLsizei drawcount, GLsizei stride);
 typedef void (*PFNGLMULTIDRAWARRAYSINDIRECTPROC)(GLenum mode, const void * indirect, GLsizei drawcount, GLsizei stride);
+typedef void (*PFNGLMULTIDRAWARRAYSINDIRECTCOUNTPROC)(GLenum mode, const void* indirect, GLintptr drawcount, GLsizei maxdrawcount, GLsizei stride);
 typedef void (*PFNGLDISPATCHCOMPUTEPROC)(GLuint num_groups_x, GLuint num_groups_y, GLuint num_groups_z);
 typedef void (*PFNGLSPECIALIZESHADERPROC)(GLuint shader, const GLchar *pEntryPoint, GLuint numSpecializationConstants, const GLuint *pConstantIndex, const GLuint *pConstantValue);
 typedef GLuint (*PFNGLGETPROGRAMRESOURCEINDEXPROC)(GLuint program, GLenum programInterface, const GLchar * name);
@@ -35,6 +38,8 @@ GLAD_API_CALL PFNGLMULTIDRAWELEMENTSINDIRECTPROC glad_glMultiDrawElementsIndirec
 #define glMultiDrawElementsIndirect glad_glMultiDrawElementsIndirect
 GLAD_API_CALL PFNGLMULTIDRAWARRAYSINDIRECTPROC glad_glMultiDrawArraysIndirect;
 #define glMultiDrawArraysIndirect glad_glMultiDrawArraysIndirect
+GLAD_API_CALL PFNGLMULTIDRAWARRAYSINDIRECTCOUNTPROC glad_glMultiDrawArraysIndirectCount;
+#define glMultiDrawArraysIndirectCount glad_glMultiDrawArraysIndirectCount
 GLAD_API_CALL PFNGLDISPATCHCOMPUTEPROC glad_glDispatchCompute;
 #define glDispatchCompute glad_glDispatchCompute
 GLAD_API_CALL PFNGLSPECIALIZESHADERPROC glad_glSpecializeShader;
@@ -45,6 +50,8 @@ GLAD_API_CALL PFNGLSHADERSTORAGEBLOCKBINDINGPROC glad_glShaderStorageBlockBindin
 #define glShaderStorageBlockBinding glad_glShaderStorageBlockBinding
 
 bool hasLoadedNewerOpenGLFunctions();
+// glMultiDrawArraysIndirectCount (GL 4.6 / ARB_indirect_parameters) is optional.
+bool hasIndirectCountSupport();
 // Returns false if a function Bismuth needs is missing.
 bool loadNewerOpenGLFunctions();
 

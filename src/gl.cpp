@@ -1,6 +1,8 @@
 #define GLAD_API_CALL
 #include "gl.hpp"
 #include <Geode/loader/Log.hpp>
+#include "common.hpp"
+#include <cstring>
 
 struct CastableFuncPtr {
     void* ptr;
@@ -12,6 +14,22 @@ struct CastableFuncPtr {
 };
 
 static bool loaded = false;
+static bool indirectCountSupported = false;
+
+static bool hasGLExtension(const char* name) {
+    GLint count = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+    for (GLint i = 0; i < count; i++) {
+        auto ext = (const char*)glGetStringi(GL_EXTENSIONS, i);
+        if (ext && strcmp(ext, name) == 0)
+            return true;
+    }
+    return false;
+}
+
+bool hasIndirectCountSupport() {
+    return indirectCountSupported;
+}
 
 inline void* glGetProcAddressRaw(const char* name) {
     return (void*)wglGetProcAddress(name);
@@ -32,6 +50,15 @@ bool loadNewerOpenGLFunctions() {
     glSpecializeShader = glGetProcAddress("glSpecializeShader");
     glGetProgramResourceIndex = glGetProcAddress("glGetProgramResourceIndex");
     glShaderStorageBlockBinding = glGetProcAddress("glShaderStorageBlockBinding");
+
+    // Optional. Some drivers return non-NULL for functions they don't support,
+    // so also check the version or extension string.
+    glMultiDrawArraysIndirectCount = glGetProcAddress("glMultiDrawArraysIndirectCount");
+    if (!glMultiDrawArraysIndirectCount)
+        glMultiDrawArraysIndirectCount = glGetProcAddress("glMultiDrawArraysIndirectCountARB");
+    indirectCountSupported = glMultiDrawArraysIndirectCount &&
+        (isOpenGLAtLeastVersion(4, 6) || hasGLExtension("GL_ARB_indirect_parameters"));
+    geode::log::info("Indirect count draws: {}", indirectCountSupported ? "supported" : "not supported");
 
     loaded = true;
 

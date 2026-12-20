@@ -1,0 +1,84 @@
+// Packs each layer's non-empty draw commands to the front of that layer's
+// range, keeping their order, and writes how many there are. The layer is
+// then drawn with glMultiDrawArraysIndirectCount, so the GPU doesn't process
+// thousands of empty (off-screen) sub-draws every frame.
+//
+// One work group per layer. Bindings 0-3 are reused here; the renderer
+// rebinds its own buffers afterwards.
+
+#define COMPACTION_GROUP_SIZE 256
+
+layout (local_size_x = COMPACTION_GROUP_SIZE, local_size_y = 1, local_size_z = 1) in;
+
+struct DrawCommand {
+    uint count;
+    uint instanceCount;
+    uint first;
+    uint baseInstance;
+};
+
+layout (std430, binding = 0) readonly buffer DrawCommandBuffer {
+    DrawCommand u_drawCommands[];
+};
+
+layout (std430, binding = 1) writeonly buffer CompactDrawCommandBuffer {
+    DrawCommand u_compactDrawCommands[];
+};
+
+// x = index of the layer's first draw command, y = number of draw commands
+layout (std430, binding = 2) readonly buffer LayerRangeBuffer {
+    uvec2 u_layerRanges[];
+};
+
+layout (std430, binding = 3) writeonly buffer DrawCountBuffer {
+    uint u_drawCounts[];
+};
+
+shared uint s_keepScan[COMPACTION_GROUP_SIZE];
+
+void main() {
+    uint layerIndex = gl_WorkGroupID.x;
+    uint localIndex = gl_LocalInvocationIndex;
+
+    uvec2 range = u_layerRanges[layerIndex];
+    uint written = 0u;
+
+    // range.y is the same for the whole work group, so control flow stays
+    // uniform and every invocation reaches every barrier.
+    for (uint base = 0u; base < range.y; base += uint(COMPACTION_GROUP_SIZE)) {
+        uint commandIndex = base + localIndex;
+
+        DrawCommand command = DrawCommand(0u, 0u, 0u, 0u);
+        uint keep = 0u;
+        if (commandIndex < range.y) {
+            command = u_drawCommands[range.x + commandIndex];
+            keep = (command.count > 0u) ? 1u : 0u;
+        }
+
+        // Inclusive prefix sum of `keep`.
+        s_keepScan[localIndex] = keep;
+        memoryBarrierShared();
+        barrier();
+
+        for (uint offset = 1u; offset < uint(COMPACTION_GROUP_SIZE); offset <<= 1u) {
+            uint addend = (localIndex >= offset) ? s_keepScan[localIndex - offset] : 0u;
+            memoryBarrierShared();
+            barrier();
+            s_keepScan[localIndex] += addend;
+            memoryBarrierShared();
+            barrier();
+        }
+
+        if (keep == 1u)
+            u_compactDrawCommands[range.x + written + s_keepScan[localIndex] - 1u] = command;
+
+        written += s_keepScan[COMPACTION_GROUP_SIZE - 1];
+
+        // Everyone must read the total before the next chunk overwrites it.
+        memoryBarrierShared();
+        barrier();
+    }
+
+    if (localIndex == 0u)
+        u_drawCounts[layerIndex] = written;
+}

@@ -222,6 +222,16 @@ bool Renderer::init(PlayLayer* layer, CCArray* levelObjects) {
 
     log::info("Compiled objectCulling shader");
 
+    // Optional: pack non-empty draws so empty (off-screen) work groups cost
+    // nothing at draw time. Falls back to plain multi-draw if unavailable.
+    if (hasIndirectCountSupport()) {
+        drawCompactionShader = Shader::createCompute("drawCompaction.comp", shaderMacroVariables);
+        if (drawCompactionShader)
+            log::info("Compiled drawCompaction shader");
+        else
+            log::warn("drawCompaction shader failed to compile, drawing without packing");
+    }
+
     colorChannelBufferObject = Buffer::createDynamicDraw("ColorChannelBuffer", sizeof(ColorChannelBuffer));
     if (!colorChannelBufferObject)
         return false;

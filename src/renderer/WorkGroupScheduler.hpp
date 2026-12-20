@@ -14,6 +14,8 @@ using ColorChannelBlendStates = std::array<bool, 1101>;
 
 struct WorkGroupRange {
     u32 offset, count;
+    // Index into the layer range / draw count buffers
+    u32 layerIndex = 0;
 };
 
 struct SortedObjectBatch {
@@ -27,14 +29,23 @@ struct SortedObjectBatch {
     UPtr<Buffer> drawCommandBuffer;
     UPtr<PreCulledSprite::Buffer> preCulledSpritesBuffer;
 
+    // Draw packing (used when glMultiDrawArraysIndirectCount is available)
+    u32 layerCount = 0;
+    UPtr<Buffer> compactDrawCommandBuffer; // non-empty commands, packed per layer
+    UPtr<Buffer> layerRangeBuffer;         // uvec2 (first command, command count) per layer
+    UPtr<Buffer> drawCountBuffer;          // uint per layer, written by the compaction shader
+
     //// BUFFER DATAS ////
     std::vector<u32> inputSpriteIndicies;
     std::vector<WorkGroup> workGroups;
     std::vector<DrawCommand> drawCommands;
+    std::vector<glm::uvec2> layerRanges;
 
     void generateBuffers();
 
     void bindBuffers();
+
+    void bindCompactionBuffers();
 };
 
 class WorkGroupScheduler {

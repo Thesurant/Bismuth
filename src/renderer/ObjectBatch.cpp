@@ -262,7 +262,6 @@ void ObjectBatch::draw(const LayerKey& layer) {
     auto shader = renderer.getDrawingShader();
     shader->use();
     rawSpriteBuffer->bind();
-    sortedBatch->drawCommandBuffer->bindAs(GL_DRAW_INDIRECT_BUFFER);
     vertexBuffer->bindAsStorageBuffer(VERTEX_BUFFER_BINDING);
     culledIndexBuffer->bindAsStorageBuffer(CULLED_TRI_INDEX_BUFFER);
 
@@ -273,12 +272,26 @@ void ObjectBatch::draw(const LayerKey& layer) {
     else
         ccGLBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
-    glMultiDrawArraysIndirect(
-        GL_TRIANGLES,
-        (void*)(range.offset * sizeof(DrawCommand)),
-        range.count,
-        sizeof(DrawCommand)
-    );
+    if (renderer.getDrawCompactionShader()) {
+        // Only the layer's non-empty draws, packed at the start of its range.
+        sortedBatch->compactDrawCommandBuffer->bindAs(GL_DRAW_INDIRECT_BUFFER);
+        sortedBatch->drawCountBuffer->bindAs(GL_PARAMETER_BUFFER);
+        glMultiDrawArraysIndirectCount(
+            GL_TRIANGLES,
+            (void*)(range.offset * sizeof(DrawCommand)),
+            (GLintptr)(range.layerIndex * sizeof(u32)),
+            range.count,
+            sizeof(DrawCommand)
+        );
+    } else {
+        sortedBatch->drawCommandBuffer->bindAs(GL_DRAW_INDIRECT_BUFFER);
+        glMultiDrawArraysIndirect(
+            GL_TRIANGLES,
+            (void*)(range.offset * sizeof(DrawCommand)),
+            range.count,
+            sizeof(DrawCommand)
+        );
+    }
 }
 
 void ObjectBatch::predraw() {
@@ -333,6 +346,20 @@ void ObjectBatch::predraw() {
     // first layer draw. Previously the first draw of a frame had no barrier
     // and every later draw paid for GL_ALL_BARRIER_BITS.
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
+
+    // Pack each layer's non-empty draw commands and count them.
+    if (auto compaction = renderer.getDrawCompactionShader()) {
+        compaction->use();
+        sortedBatch->bindCompactionBuffers();
+        glDispatchCompute(sortedBatch->layerCount, 1, 1);
+
+        // Packed commands and counts are read by the draws (COMMAND covers
+        // both the indirect and the parameter buffer).
+        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
+
+        // The compaction pass borrowed bindings 0-3; put the renderer's back.
+        renderer.bindCullingComputeShaderBuffers();
+    }
 
     cullingComputeShaderTimer.stop();
 }
