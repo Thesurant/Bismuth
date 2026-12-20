@@ -167,6 +167,7 @@ void GroupManager::initWithObjects(cocos2d::CCArray* objects) {
     }
     alphaForceUpdate = true;
     pulseFullReset = true;
+    partialUploads = Mod::get()->getSettingValue<bool>("perf_partial_uploads");
 
     fetchVanilaRotateGroups();
 }
@@ -220,6 +221,17 @@ void GroupManager::fetchVanilaRotateGroups() {
 void GroupManager::updateGroupStateBuffer() {
     PROFILER_SCOPE("GroupManager::updateGroupStateBuffer");
     
+    if (!partialUploads) {
+        // Previous behaviour: recompute everything, upload everything.
+        alphaForceUpdate = true;
+        pulseFullReset = true;
+        uploadedPulseEntryBuffer = nullptr;
+        updateAlphaValues();
+        updatePulseEntries();
+        groupStateBuffer->write(groupStates, getGroupStateBufferSize(), 0);
+        return;
+    }
+
     updateAlphaValues();
     updatePulseEntries();
 

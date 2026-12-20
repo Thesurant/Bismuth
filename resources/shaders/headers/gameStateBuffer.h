@@ -1,4 +1,6 @@
 #define GAME_STATE_IS_PLAYER_DEAD (1 << 0)
+// Set when the "Skip off-screen sprite groups" setting is off
+#define GAME_STATE_DISABLE_GROUP_SKIP (1 << 1)
 
 /*
     This is the uniform buffer used to store

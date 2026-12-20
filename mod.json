@@ -55,6 +55,24 @@
 			"type": "bool",
 			"default": false,
 			"description": "Disables the pulsing of objects that pulse to the song"
+		},
+		"perf_skip_offscreen_groups": {
+			"name": "Skip off-screen sprite groups",
+			"type": "bool",
+			"default": true,
+			"description": "Culls whole groups of 64 sprites at once when they're off-screen. Turn off if objects go missing. Takes effect when you enter a level."
+		},
+		"perf_pack_draws": {
+			"name": "Pack draws",
+			"type": "bool",
+			"default": true,
+			"description": "On big levels, only sends non-empty draws to the GPU. Turn off if objects look wrong. Takes effect when you enter a level."
+		},
+		"perf_partial_uploads": {
+			"name": "Partial group uploads",
+			"type": "bool",
+			"default": true,
+			"description": "Only uploads trigger/group data that changed each frame. Turn off if moving, fading or pulsing objects look wrong. Takes effect when you enter a level."
 		}
 	}
 }

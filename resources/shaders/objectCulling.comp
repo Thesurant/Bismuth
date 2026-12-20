@@ -186,7 +186,8 @@ void main() {
     //    group's bounding box first. Off-screen groups (most of a long level)
     //    exit here before reading any per-sprite data. Every invocation takes
     //    the same branch, so returning before the barriers below is fine.
-    if (workGroup.groupCombinationIndex != WORK_GROUP_MIXED_COMBINATIONS &&
+    if ((u_gameStateFlags & GAME_STATE_DISABLE_GROUP_SKIP) == 0u &&
+        workGroup.groupCombinationIndex != WORK_GROUP_MIXED_COMBINATIONS &&
         !isWorkGroupOnScreen(workGroup)) {
         if (localIndex == 0u)
             u_drawCommands[workGroupIndex].count = 0u;

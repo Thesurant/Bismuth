@@ -77,6 +77,8 @@ bool Renderer::init(PlayLayer* layer, CCArray* levelObjects) {
 
     debugToolsEnabled = Mod::get()->getSettingValue<bool>("debug_tools");
     disableObjectPulse = Mod::get()->getSettingValue<bool>("disable_object_pulse");
+    skipOffscreenGroups = Mod::get()->getSettingValue<bool>("perf_skip_offscreen_groups");
+    packDraws = Mod::get()->getSettingValue<bool>("perf_pack_draws");
 
     log::info("OpenGL Version: {}", (const char*)glGetString(GL_VERSION));
 
@@ -358,6 +360,8 @@ void Renderer::prepareShaderUniforms() {
     gameState.u_gameStateFlags = 0;
     if (layer->m_player1->m_isDead)
         gameState.u_gameStateFlags |= GAME_STATE_IS_PLAYER_DEAD;
+    if (!skipOffscreenGroups)
+        gameState.u_gameStateFlags |= GAME_STATE_DISABLE_GROUP_SKIP;
 
     if (disableObjectPulse)
         gameState.u_audioScale = 0.5;

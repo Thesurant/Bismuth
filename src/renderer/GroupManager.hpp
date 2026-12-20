@@ -203,6 +203,8 @@ private:
     // Recompute every combination's opacity next frame even if no group's
     // opacity changed (after reset / checkpoint restore).
     bool alphaForceUpdate = true;
+    // "Partial group uploads" setting
+    bool partialUploads = true;
 
     //// VARIABLES FOR PARTIAL UPLOADS ////
 

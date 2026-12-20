@@ -109,7 +109,7 @@ public:
     inline Shader* getCullingComputeShader() const { return cullingComputeShader.get(); }
     inline Shader* getDrawingShader() const { return shader.get(); }
     // nullptr when draw packing isn't available
-    inline Shader* getDrawCompactionShader() const { return drawCompactionShader.get(); }
+    inline Shader* getDrawCompactionShader() const { return packDraws ? drawCompactionShader.get() : nullptr; }
 
     bool useOptimizations();
 
@@ -152,6 +152,9 @@ private:
     bool debugTextEnabled = false;
     bool debugToolsEnabled = false;
     bool disableObjectPulse = false;
+    // Debug switches for the newer optimizations (read on level entry)
+    bool skipOffscreenGroups = true;
+    bool packDraws = true;
 
     std::set<i32> usedColorChannels;
     std::vector<i32> usedColorChannelList; // same contents, for fast per-frame loops
